@@ -96,9 +96,10 @@ Minimal runnable scaffold:
 - starter MCP stdio server
 - shared persistent browser runtime with system Chrome detection
 - first X browser connector with dry-run-safe page automation
+- first Xiaohongshu browser connector for text-image notes
 - MCP tools for browser login, social-card rendering, and text-image publishing
 
-Real platform publishing is still incomplete, but X now has a working browser automation foundation.
+Real platform publishing is still incomplete, but X and Xiaohongshu now share the same browser automation foundation for text-image flows.
 
 For one-time browser login against the shared persistent profile:
 
@@ -108,7 +109,7 @@ pnpm login:x:status
 pnpm login:x:stop
 ```
 
-The login session starts a temporary noVNC browser window backed by the same `runtime/browsers/profiles/x/x-main` profile that the X connector uses.
+The login session starts a temporary noVNC browser window backed by the same persistent browser profile that the selected platform connector uses.
 
 To install the persistent desktop stack as user services:
 
@@ -132,6 +133,11 @@ Useful environment variables:
 - `ASP_DATABASE_PATH=/absolute/path/to/publishing.sqlite`
 
 If `publish_text_image_post` is called without images, the system now auto-generates a social card image and publishes with that generated asset.
+
+`publish_text_image_post` now has connector support for:
+
+- `x`
+- `xiaohongshu`
 
 There is also a higher-level MCP tool for one-shot X updates:
 

@@ -55,7 +55,7 @@ Planned tools:
 
 1. `open_platform_login_page`
 2. complete login in the server-side browser, then close that browser window
-3. `publish_project_update_to_x`
+3. `publish_project_update_to_x` or `publish_text_image_post`
 
 Alternative lower-level flow:
 
@@ -69,8 +69,9 @@ Alternative lower-level flow:
 - `publish_text_image_post` accepts explicit image assets
 - if no images are supplied, it auto-generates a social card image from the text and title
 - `publish_project_update_to_x` is the first high-level workflow tool and wraps text composition, card rendering, and X text-image publishing in one call
-- the current X browser connector runs on the server desktop display `:1`
-- the X browser window must be closed before publish, because Chrome cannot reopen the same persistent profile while that profile is already in use
+- the current browser-based text-image connectors run on the server desktop display `:1`
+- `publish_text_image_post` currently has real browser connectors for `x` and `xiaohongshu`
+- the platform browser window must be closed before publish, because Chrome cannot reopen the same persistent profile while that profile is already in use
 
 ## Example Receipt Shape
 

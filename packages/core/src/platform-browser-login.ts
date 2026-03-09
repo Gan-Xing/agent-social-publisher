@@ -23,6 +23,12 @@ function getBrowserLoginTarget(platform: PlatformId): BrowserLoginTargetConfig {
         remoteDesktopUrl: process.env.ASP_NOVNC_LOCAL_URL ?? defaultRemoteDesktopUrl,
         startUrl: "https://x.com/home"
       };
+    case "xiaohongshu":
+      return {
+        display: process.env.ASP_XIAOHONGSHU_DESKTOP_DISPLAY ?? ":1",
+        remoteDesktopUrl: process.env.ASP_NOVNC_LOCAL_URL ?? defaultRemoteDesktopUrl,
+        startUrl: "https://creator.xiaohongshu.com/publish/publish?target=image"
+      };
     default:
       throw new Error(`browser login flow is not configured for platform: ${platform}`);
   }

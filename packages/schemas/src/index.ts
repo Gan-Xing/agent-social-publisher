@@ -128,12 +128,22 @@ export const generatedCardModes = ["fallback", "append"] as const;
 
 export type GeneratedCardMode = (typeof generatedCardModes)[number];
 
+export const socialCardLayouts = ["landscape", "portrait"] as const;
+
+export type SocialCardLayout = (typeof socialCardLayouts)[number];
+
+export const socialCardThemes = ["default", "soft_post"] as const;
+
+export type SocialCardTheme = (typeof socialCardThemes)[number];
+
 export interface SocialCardInput {
   bullets?: string[];
   eyebrow?: string;
   footer?: string;
+  layout?: SocialCardLayout;
   outputPath?: string;
   subtitle?: string;
+  theme?: SocialCardTheme;
   title?: string;
 }
 
@@ -141,9 +151,13 @@ export interface ResolvedSocialCardSpec {
   bullets: string[];
   eyebrow?: string;
   footer?: string;
+  height: number;
+  layout: SocialCardLayout;
   outputPath: string;
   subtitle?: string;
+  theme: SocialCardTheme;
   title: string;
+  width: number;
 }
 
 export interface PlatformLoginRequest {
@@ -432,6 +446,19 @@ function parseBoolean(value: unknown, fieldName: string, fallback: boolean): boo
   return value;
 }
 
+function parseEnumValue<const T extends readonly string[]>(
+  value: unknown,
+  fieldName: string,
+  allowedValues: T
+): T[number] {
+  const parsed = expectString(value, fieldName);
+  if (!allowedValues.includes(parsed)) {
+    throw new Error(`${fieldName} must be one of: ${allowedValues.join(", ")}`);
+  }
+
+  return parsed as T[number];
+}
+
 function expectStringArray(value: unknown, fieldName: string): string[] {
   if (value === undefined || value === null) {
     return [];
@@ -567,8 +594,16 @@ export function parseSocialCardInput(value: unknown, fieldName = "card"): Social
     bullets: card.bullets === undefined ? undefined : expectStringArray(card.bullets, `${fieldName}.bullets`),
     eyebrow: optionalString(card.eyebrow, `${fieldName}.eyebrow`),
     footer: optionalString(card.footer, `${fieldName}.footer`),
+    layout:
+      card.layout === undefined || card.layout === null
+        ? undefined
+        : parseEnumValue(card.layout, `${fieldName}.layout`, socialCardLayouts),
     outputPath: optionalString(card.outputPath, `${fieldName}.outputPath`),
     subtitle: optionalString(card.subtitle, `${fieldName}.subtitle`),
+    theme:
+      card.theme === undefined || card.theme === null
+        ? undefined
+        : parseEnumValue(card.theme, `${fieldName}.theme`, socialCardThemes),
     title: optionalString(card.title, `${fieldName}.title`)
   };
 }
@@ -726,8 +761,16 @@ function buildSocialCardToolSchema(): JsonSchema {
       },
       eyebrow: { type: "string" },
       footer: { type: "string" },
+      layout: {
+        type: "string",
+        enum: socialCardLayouts
+      },
       outputPath: { type: "string" },
       subtitle: { type: "string" },
+      theme: {
+        type: "string",
+        enum: socialCardThemes
+      },
       title: { type: "string" }
     }
   };

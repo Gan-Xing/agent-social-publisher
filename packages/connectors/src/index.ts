@@ -33,4 +33,5 @@ export type PlannedConnectorKind = (typeof plannedConnectorKinds)[number];
 export { ConnectorRegistry } from "./registry.js";
 export { ProjectUpdatePublishingService } from "./project-update-publisher.js";
 export { TextImagePublishingService } from "./text-image-publisher.js";
+export { XiaohongshuBrowserConnector } from "./xiaohongshu/browser.js";
 export { XBrowserConnector } from "./x/browser.js";

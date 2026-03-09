@@ -25,6 +25,7 @@ codex mcp add agent_social_publisher -- pnpm -C /home/ubuntu/dev/agent-social-pu
 - `publish_text_image_post` accepts explicit images.
 - If no images are provided, it auto-generates a social card image and uses that asset for text-image publishing.
 - `publish_project_update_to_x` is the preferred one-shot MCP path for X project updates because it composes the post text, renders the image card, and publishes in one tool call.
+- `publish_text_image_post` currently has real browser connector wiring for `x` and `xiaohongshu`.
 
 ## X Browser Session
 
@@ -99,3 +100,21 @@ rm -f /home/ubuntu/dev/agent-social-publisher/runtime/browsers/profiles/x/x-main
 rm -f /home/ubuntu/dev/agent-social-publisher/runtime/browsers/profiles/x/x-main/SingletonLock
 rm -f /home/ubuntu/dev/agent-social-publisher/runtime/browsers/profiles/x/x-main/SingletonSocket
 ```
+
+## Xiaohongshu Browser Session
+
+This repository now has a browser automation path for Xiaohongshu text-image publishing.
+
+- Reuse this profile for Xiaohongshu browser checks and publishing:
+  - `/home/ubuntu/dev/agent-social-publisher/runtime/browsers/profiles/xiaohongshu/xiaohongshu-main`
+- The preferred login entry page is:
+  - `https://creator.xiaohongshu.com/publish/publish?target=image`
+- The shared desktop display is:
+  - `DISPLAY=:1`
+
+The preferred agent path is:
+
+1. `open_platform_login_page` with `platform = "xiaohongshu"`
+2. complete login inside the server-side browser
+3. close the browser window for `xiaohongshu-main`
+4. call `publish_text_image_post` with `platform = "xiaohongshu"`
