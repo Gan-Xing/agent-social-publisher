@@ -2,7 +2,7 @@ import process from "node:process";
 
 import {
   BrowserLoginService,
-  InMemoryPublishingService
+  createPublishingService
 } from "../../../packages/core/src/index.js";
 import {
   ProjectUpdatePublishingService,
@@ -25,7 +25,7 @@ interface JsonRpcRequest {
   params?: Record<string, unknown>;
 }
 
-const service = new InMemoryPublishingService();
+const service = createPublishingService(process.cwd(), process.env);
 const browserLoginService = new BrowserLoginService(process.cwd());
 const projectUpdatePublishingService = new ProjectUpdatePublishingService(process.cwd());
 const textImagePublishingService = new TextImagePublishingService(process.cwd());

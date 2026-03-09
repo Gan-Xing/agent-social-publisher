@@ -1,9 +1,9 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 
-import { InMemoryPublishingService } from "../../../packages/core/src/index.js";
+import { createPublishingService } from "../../../packages/core/src/index.js";
 
 const port = Number(process.env.PORT ?? "8787");
-const service = new InMemoryPublishingService();
+const service = createPublishingService(process.cwd(), process.env);
 
 function sendJson(response: ServerResponse, statusCode: number, body: unknown): void {
   const payload = JSON.stringify(body, null, 2);

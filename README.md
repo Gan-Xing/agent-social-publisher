@@ -91,7 +91,7 @@ Default local API port:
 Minimal runnable scaffold:
 
 - shared TypeScript schemas
-- in-memory publish service
+- SQLite-backed draft, job, and receipt persistence
 - starter HTTP API
 - starter MCP stdio server
 - shared persistent browser runtime with system Chrome detection
@@ -121,6 +121,15 @@ To register the MCP server with Codex:
 ```bash
 codex mcp add agent_social_publisher -- pnpm -C /home/ubuntu/dev/agent-social-publisher mcp
 ```
+
+The default publish store is SQLite at:
+
+- `runtime/data/publishing.sqlite`
+
+Useful environment variables:
+
+- `ASP_PUBLISHING_STORE=sqlite|memory`
+- `ASP_DATABASE_PATH=/absolute/path/to/publishing.sqlite`
 
 If `publish_text_image_post` is called without images, the system now auto-generates a social card image and publishes with that generated asset.
 
