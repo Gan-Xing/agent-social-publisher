@@ -325,18 +325,64 @@ function findNestedString(value: unknown, predicate: (key: string, candidate: st
 }
 
 export function extractPublishedStatusUrlFromPayload(payload: unknown): string | undefined {
+  const directUrl = findNestedString(
+    payload,
+    (_key, value) => /^https:\/\/x\.com\/.+\/status\/\d+/.test(value) || /^https:\/\/x\.com\/i\/status\/\d+/.test(value)
+  );
+  if (directUrl) {
+    return directUrl;
+  }
+
   const directRestId = findNestedString(
     payload,
     (key, value) => (key === "rest_id" || key === "id_str") && /^\d{10,}$/.test(value)
   );
   if (directRestId) {
+    const screenName = findNestedString(
+      payload,
+      (key, value) => key === "screen_name" && /^[A-Za-z0-9_]{1,15}$/.test(value)
+    );
+    if (screenName) {
+      return `https://x.com/${screenName}/status/${directRestId}`;
+    }
+
     return `https://x.com/i/status/${directRestId}`;
   }
 
-  return findNestedString(
-    payload,
-    (_key, value) => /^https:\/\/x\.com\/.+\/status\/\d+/.test(value) || /^https:\/\/x\.com\/i\/status\/\d+/.test(value)
-  );
+  return undefined;
+}
+
+function extractStatusIdFromUrl(value: string): string | undefined {
+  const match = /^https:\/\/x\.com\/(?:i\/)?[^/]*status\/(\d+)/.exec(value) ?? /^https:\/\/x\.com\/i\/status\/(\d+)/.exec(value);
+  return match?.[1];
+}
+
+function extractScreenNameFromProfileUrl(profileUrl: string): string | undefined {
+  try {
+    const url = new URL(profileUrl);
+    const [firstSegment] = url.pathname.split("/").filter(Boolean);
+    if (!firstSegment || firstSegment === "home" || firstSegment === "i") {
+      return undefined;
+    }
+
+    return /^[A-Za-z0-9_]{1,15}$/.test(firstSegment) ? firstSegment : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function normalizePublishedStatusUrl(statusUrl: string, profileUrl?: string): string {
+  if (/^https:\/\/x\.com\/(?!i\/)[A-Za-z0-9_]+\/status\/\d+/.test(statusUrl)) {
+    return statusUrl;
+  }
+
+  const statusId = extractStatusIdFromUrl(statusUrl);
+  const screenName = profileUrl ? extractScreenNameFromProfileUrl(profileUrl) : undefined;
+  if (statusId && screenName) {
+    return `https://x.com/${screenName}/status/${statusId}`;
+  }
+
+  return statusUrl;
 }
 
 async function waitForCreatedStatusUrl(page: Page, timeoutMs: number): Promise<string | undefined> {
@@ -559,7 +605,7 @@ export class XBrowserConnector implements BrowserAutomationConnector {
             await page.waitForTimeout(this.postSubmitVisibleDelayMs);
             if (createdStatusUrl) {
               return {
-                currentUrl: createdStatusUrl,
+                currentUrl: normalizePublishedStatusUrl(createdStatusUrl, profileUrl),
                 status: "published" as const
               };
             }
@@ -567,7 +613,7 @@ export class XBrowserConnector implements BrowserAutomationConnector {
               await page.goto(profileUrl, { waitUntil: "domcontentloaded" });
               const statusUrl = await waitForPublishedStatusUrl(page, draft.text, this.uploadTimeoutMs + 20_000);
               return {
-                currentUrl: statusUrl,
+                currentUrl: normalizePublishedStatusUrl(statusUrl, profileUrl),
                 status: "published" as const
               };
             }
