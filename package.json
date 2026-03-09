@@ -1,0 +1,34 @@
+{
+  "name": "agent-social-publisher",
+  "type": "module",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Self-hosted AI-first social publishing infrastructure",
+  "packageManager": "pnpm@10.30.1",
+  "scripts": {
+    "test": "node --test --import tsx \"packages/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "dev:api": "tsx apps/api/src/index.ts",
+    "mcp": "tsx apps/mcp-server/src/index.ts",
+    "dev:mcp": "tsx apps/mcp-server/src/index.ts",
+    "login:x": "bash scripts/start-browser-login.sh",
+    "login:x:status": "bash scripts/status-browser-login.sh",
+    "login:x:stop": "bash scripts/stop-browser-login.sh",
+    "render:card": "tsx scripts/render-social-card.ts",
+    "publish:x": "tsx scripts/publish-x-post.ts",
+    "publish:x:desktop": "bash scripts/publish-x-desktop.sh",
+    "services:desktop:install": "bash scripts/install-user-desktop-services.sh"
+  },
+  "devDependencies": {
+    "@types/node": "^24.6.0",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.2"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "dependencies": {
+    "playwright-core": "^1.58.2"
+  }
+}

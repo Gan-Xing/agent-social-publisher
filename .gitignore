@@ -1,0 +1,13 @@
+node_modules
+dist
+.DS_Store
+.env
+.env.*
+coverage
+.turbo
+.idea
+.vscode
+playwright/.auth
+tmp
+logs
+runtime
