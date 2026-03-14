@@ -8,7 +8,11 @@ import type {
   PublishReceipt
 } from "../../schemas/src/index.js";
 import { resolveRuntimePaths } from "./runtime-paths.js";
-import { BasePublishingService, type PublishingService } from "./publishing-service.js";
+import {
+  BasePublishingService,
+  type PublishingService,
+  type StoredDraftPublishExecutor
+} from "./publishing-service.js";
 
 type DraftRow = {
   approval_policy: DraftRecord["approvalPolicy"];
@@ -16,6 +20,7 @@ type DraftRow = {
   id: string;
   media_json: string;
   operator_note: string | null;
+  platform_options_json: string | null;
   status: DraftRecord["status"];
   tags_json: string;
   targets_json: string;
@@ -25,11 +30,18 @@ type DraftRow = {
 };
 
 type JobRow = {
+  attempt_count: number;
+  completed_at: string | null;
   created_at: string;
   draft_id: string;
   id: string;
   idempotency_key: string;
+  last_attempt_at: string | null;
+  last_error: string | null;
   requires_approval: number;
+  retry_of_job_id: string | null;
+  scheduled_for: string | null;
+  started_at: string | null;
   status: PublishJobRecord["status"];
   target_count: number;
   updated_at: string;
@@ -45,6 +57,7 @@ type ReceiptRow = {
 export interface SqlitePublishingServiceOptions {
   cwd?: string;
   databasePath?: string;
+  publishExecutor?: StoredDraftPublishExecutor;
 }
 
 function resolvePublishingDatabasePath(cwd: string, databasePath?: string): string {
@@ -70,7 +83,7 @@ export class SqlitePublishingService extends BasePublishingService implements Pu
   readonly databasePath: string;
 
   constructor(options: SqlitePublishingServiceOptions = {}) {
-    super();
+    super(options.publishExecutor);
 
     const cwd = options.cwd ?? process.cwd();
     this.databasePath = resolvePublishingDatabasePath(cwd, options.databasePath);
@@ -92,6 +105,9 @@ export class SqlitePublishingService extends BasePublishingService implements Pu
       id: row.id,
       media: parseJsonField(row.media_json, "drafts.media_json"),
       operatorNote: row.operator_note ?? undefined,
+      platformOptions: row.platform_options_json
+        ? parseJsonField(row.platform_options_json, "drafts.platform_options_json")
+        : undefined,
       status: row.status,
       tags: parseJsonField(row.tags_json, "drafts.tags_json"),
       targets: parseJsonField(row.targets_json, "drafts.targets_json"),
@@ -108,11 +124,18 @@ export class SqlitePublishingService extends BasePublishingService implements Pu
     }
 
     return {
+      attemptCount: row.attempt_count ?? 0,
+      completedAt: row.completed_at ?? undefined,
       createdAt: row.created_at,
       draftId: row.draft_id,
       id: row.id,
       idempotencyKey: row.idempotency_key,
+      lastAttemptAt: row.last_attempt_at ?? undefined,
+      lastError: row.last_error ?? undefined,
       requiresApproval: row.requires_approval === 1,
+      retryOfJobId: row.retry_of_job_id ?? undefined,
+      scheduledFor: row.scheduled_for ?? undefined,
+      startedAt: row.started_at ?? undefined,
       status: row.status,
       targetCount: row.target_count,
       updatedAt: row.updated_at
@@ -133,14 +156,75 @@ export class SqlitePublishingService extends BasePublishingService implements Pu
     };
   }
 
+  protected listRecentJobs(limit: number, status?: PublishJobRecord["status"]): PublishJobRecord[] {
+    const rows = status
+      ? ((this.db
+          .prepare("SELECT * FROM jobs WHERE status = ? ORDER BY updated_at DESC, created_at DESC LIMIT ?")
+          .all(status, limit) as JobRow[]) ?? [])
+      : ((this.db
+          .prepare("SELECT * FROM jobs ORDER BY updated_at DESC, created_at DESC LIMIT ?")
+          .all(limit) as JobRow[]) ?? []);
+
+    return rows.map((row) => ({
+      attemptCount: row.attempt_count ?? 0,
+      completedAt: row.completed_at ?? undefined,
+      createdAt: row.created_at,
+      draftId: row.draft_id,
+      id: row.id,
+      idempotencyKey: row.idempotency_key,
+      lastAttemptAt: row.last_attempt_at ?? undefined,
+      lastError: row.last_error ?? undefined,
+      requiresApproval: row.requires_approval === 1,
+      retryOfJobId: row.retry_of_job_id ?? undefined,
+      scheduledFor: row.scheduled_for ?? undefined,
+      startedAt: row.started_at ?? undefined,
+      status: row.status,
+      targetCount: row.target_count,
+      updatedAt: row.updated_at
+    }));
+  }
+
+  protected listRunnableJobs(referenceTime: string, limit: number): PublishJobRecord[] {
+    const rows = this.db
+      .prepare(
+        `
+          SELECT * FROM jobs
+          WHERE status = 'queued'
+            AND attempt_count = 0
+            AND (scheduled_for IS NULL OR scheduled_for <= ?)
+          ORDER BY COALESCE(scheduled_for, created_at) ASC, created_at ASC
+          LIMIT ?
+        `
+      )
+      .all(referenceTime, limit) as JobRow[];
+
+    return rows.map((row) => ({
+      attemptCount: row.attempt_count ?? 0,
+      completedAt: row.completed_at ?? undefined,
+      createdAt: row.created_at,
+      draftId: row.draft_id,
+      id: row.id,
+      idempotencyKey: row.idempotency_key,
+      lastAttemptAt: row.last_attempt_at ?? undefined,
+      lastError: row.last_error ?? undefined,
+      requiresApproval: row.requires_approval === 1,
+      retryOfJobId: row.retry_of_job_id ?? undefined,
+      scheduledFor: row.scheduled_for ?? undefined,
+      startedAt: row.started_at ?? undefined,
+      status: row.status,
+      targetCount: row.target_count,
+      updatedAt: row.updated_at
+    }));
+  }
+
   protected writeDraft(draft: DraftRecord): void {
     this.db
       .prepare(
         `
           INSERT INTO drafts (
             id, created_at, updated_at, status, approval_policy, operator_note,
-            tags_json, targets_json, text, title, media_json
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            tags_json, targets_json, text, title, media_json, platform_options_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             created_at = excluded.created_at,
             updated_at = excluded.updated_at,
@@ -151,7 +235,8 @@ export class SqlitePublishingService extends BasePublishingService implements Pu
             targets_json = excluded.targets_json,
             text = excluded.text,
             title = excluded.title,
-            media_json = excluded.media_json
+            media_json = excluded.media_json,
+            platform_options_json = excluded.platform_options_json
         `
       )
       .run(
@@ -165,7 +250,8 @@ export class SqlitePublishingService extends BasePublishingService implements Pu
         JSON.stringify(draft.targets),
         draft.text,
         draft.title ?? null,
-        JSON.stringify(draft.media)
+        JSON.stringify(draft.media),
+        draft.platformOptions ? JSON.stringify(draft.platformOptions) : null
       );
   }
 
@@ -175,8 +261,10 @@ export class SqlitePublishingService extends BasePublishingService implements Pu
         `
           INSERT INTO jobs (
             id, draft_id, created_at, updated_at, idempotency_key,
-            requires_approval, status, target_count
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            requires_approval, status, target_count, scheduled_for,
+            attempt_count, started_at, completed_at, last_attempt_at,
+            last_error, retry_of_job_id
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             draft_id = excluded.draft_id,
             created_at = excluded.created_at,
@@ -184,7 +272,14 @@ export class SqlitePublishingService extends BasePublishingService implements Pu
             idempotency_key = excluded.idempotency_key,
             requires_approval = excluded.requires_approval,
             status = excluded.status,
-            target_count = excluded.target_count
+            target_count = excluded.target_count,
+            scheduled_for = excluded.scheduled_for,
+            attempt_count = excluded.attempt_count,
+            started_at = excluded.started_at,
+            completed_at = excluded.completed_at,
+            last_attempt_at = excluded.last_attempt_at,
+            last_error = excluded.last_error,
+            retry_of_job_id = excluded.retry_of_job_id
         `
       )
       .run(
@@ -195,7 +290,14 @@ export class SqlitePublishingService extends BasePublishingService implements Pu
         job.idempotencyKey,
         job.requiresApproval ? 1 : 0,
         job.status,
-        job.targetCount
+        job.targetCount,
+        job.scheduledFor ?? null,
+        job.attemptCount,
+        job.startedAt ?? null,
+        job.completedAt ?? null,
+        job.lastAttemptAt ?? null,
+        job.lastError ?? null,
+        job.retryOfJobId ?? null
       );
   }
 
@@ -231,7 +333,8 @@ export class SqlitePublishingService extends BasePublishingService implements Pu
         targets_json TEXT NOT NULL,
         text TEXT NOT NULL,
         title TEXT,
-        media_json TEXT NOT NULL
+        media_json TEXT NOT NULL,
+        platform_options_json TEXT
       );
 
       CREATE TABLE IF NOT EXISTS jobs (
@@ -243,6 +346,13 @@ export class SqlitePublishingService extends BasePublishingService implements Pu
         requires_approval INTEGER NOT NULL,
         status TEXT NOT NULL,
         target_count INTEGER NOT NULL,
+        scheduled_for TEXT,
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        started_at TEXT,
+        completed_at TEXT,
+        last_attempt_at TEXT,
+        last_error TEXT,
+        retry_of_job_id TEXT,
         FOREIGN KEY(draft_id) REFERENCES drafts(id) ON DELETE CASCADE
       );
 
@@ -257,5 +367,38 @@ export class SqlitePublishingService extends BasePublishingService implements Pu
       CREATE INDEX IF NOT EXISTS idx_jobs_draft_id ON jobs(draft_id);
       CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
     `);
+
+    this.migrateDraftSchema();
+    this.migrateJobSchema();
+    this.db.exec("CREATE INDEX IF NOT EXISTS idx_jobs_status_scheduled_for ON jobs(status, scheduled_for)");
+  }
+
+  private migrateDraftSchema(): void {
+    const columns = this.db.prepare("PRAGMA table_info(drafts)").all() as Array<{ name: string }>;
+    const columnNames = new Set(columns.map((column) => column.name));
+
+    if (!columnNames.has("platform_options_json")) {
+      this.db.exec("ALTER TABLE drafts ADD COLUMN platform_options_json TEXT");
+    }
+  }
+
+  private migrateJobSchema(): void {
+    const columns = this.db.prepare("PRAGMA table_info(jobs)").all() as Array<{ name: string }>;
+    const columnNames = new Set(columns.map((column) => column.name));
+
+    const ensureColumn = (name: string, definition: string) => {
+      if (!columnNames.has(name)) {
+        this.db.exec(`ALTER TABLE jobs ADD COLUMN ${name} ${definition}`);
+        columnNames.add(name);
+      }
+    };
+
+    ensureColumn("scheduled_for", "TEXT");
+    ensureColumn("attempt_count", "INTEGER NOT NULL DEFAULT 0");
+    ensureColumn("started_at", "TEXT");
+    ensureColumn("completed_at", "TEXT");
+    ensureColumn("last_attempt_at", "TEXT");
+    ensureColumn("last_error", "TEXT");
+    ensureColumn("retry_of_job_id", "TEXT");
   }
 }

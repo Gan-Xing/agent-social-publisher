@@ -1,18 +1,26 @@
 import process from "node:process";
 
 import {
+  AccountInventoryService,
+  BilibiliAuthService,
   BrowserLoginService,
-  createPublishingService
+  createPublishingService,
+  PreflightService
 } from "../../../packages/core/src/index.js";
 import {
   ProjectUpdatePublishingService,
+  StoredDraftPublishingService,
   TextImagePublishingService
 } from "../../../packages/connectors/src/index.js";
 import {
+  parseListPublishJobsRequest,
   parsePlatformLoginRequest,
   parsePublishProjectUpdateRequest,
   parsePublishTextImageRequest,
+  parseRecordAccountEvidenceRequest,
+  parseFinishBilibiliQrLoginRequest,
   parseRenderTextImageCardRequest,
+  parseStartBilibiliQrLoginRequest,
   toolInputSchemas
 } from "../../../packages/schemas/src/index.js";
 
@@ -25,7 +33,24 @@ interface JsonRpcRequest {
   params?: Record<string, unknown>;
 }
 
-const service = createPublishingService(process.cwd(), process.env);
+const storedDraftPublishingService = new StoredDraftPublishingService({
+  cwd: process.cwd(),
+  env: process.env
+});
+const accountInventoryService = new AccountInventoryService({
+  cwd: process.cwd(),
+  env: process.env
+});
+const preflightService = new PreflightService({
+  cwd: process.cwd(),
+  env: process.env
+});
+const bilibiliAuthService = new BilibiliAuthService({
+  cwd: process.cwd()
+});
+const service = createPublishingService(process.cwd(), process.env, {
+  publishExecutor: storedDraftPublishingService
+});
 const browserLoginService = new BrowserLoginService(process.cwd());
 const projectUpdatePublishingService = new ProjectUpdatePublishingService(process.cwd());
 const textImagePublishingService = new TextImagePublishingService(process.cwd());
@@ -66,6 +91,49 @@ const tools = [
     inputSchema: toolInputSchemas.list_platform_capabilities
   },
   {
+    name: "list_accounts",
+    description: "List persisted accounts and discovered browser-profile inventory for the server.",
+    inputSchema: toolInputSchemas.list_accounts
+  },
+  {
+    name: "list_platform_readiness_plan",
+    description:
+      "List the next readiness step for each platform and content mode, including whether it needs login bootstrap, login verification, or live proof.",
+    inputSchema: toolInputSchemas.list_platform_readiness_plan
+  },
+  {
+    name: "list_publish_jobs",
+    description: "List recent publish jobs with queue-facing action hints, receipt summaries, and due-state information.",
+    inputSchema: toolInputSchemas.list_publish_jobs
+  },
+  {
+    name: "run_preflight_check",
+    description: "Run a readiness preflight over the runtime store, worker status, login sessions, and account-aware inventory.",
+    inputSchema: toolInputSchemas.run_preflight_check
+  },
+  {
+    name: "list_account_evidence",
+    description: "List persisted runtime evidence for managed accounts, such as login verification or live publish proof.",
+    inputSchema: toolInputSchemas.list_account_evidence
+  },
+  {
+    name: "start_bilibili_qr_login",
+    description:
+      "Start a Bilibili QR-login session, returning a QR URL and session id so the operator can scan it from the Bilibili mobile app.",
+    inputSchema: toolInputSchemas.start_bilibili_qr_login
+  },
+  {
+    name: "finish_bilibili_qr_login",
+    description:
+      "Poll a previously started Bilibili QR-login session until it is confirmed, then persist the resulting cookies for API-based Bilibili publishing.",
+    inputSchema: toolInputSchemas.finish_bilibili_qr_login
+  },
+  {
+    name: "record_account_evidence",
+    description: "Persist explicit runtime evidence for an account and refresh account-aware readiness reporting.",
+    inputSchema: toolInputSchemas.record_account_evidence
+  },
+  {
     name: "validate_publish_targets",
     description: "Validate whether a stored draft can be published to its requested targets.",
     inputSchema: toolInputSchemas.validate_publish_targets
@@ -76,14 +144,34 @@ const tools = [
     inputSchema: toolInputSchemas.publish_now
   },
   {
+    name: "schedule_publish",
+    description: "Queue a stored draft for worker-based execution instead of publishing it immediately.",
+    inputSchema: toolInputSchemas.schedule_publish
+  },
+  {
     name: "approve_publish_job",
     description: "Approve and release a publish job that requires manual confirmation.",
     inputSchema: toolInputSchemas.approve_publish_job
   },
   {
+    name: "cancel_publish_job",
+    description: "Cancel a publish job before execution so it no longer blocks the queue.",
+    inputSchema: toolInputSchemas.cancel_publish_job
+  },
+  {
+    name: "run_publish_job",
+    description: "Execute a queued publish job when it is due, or force it to run immediately.",
+    inputSchema: toolInputSchemas.run_publish_job
+  },
+  {
     name: "get_publish_status",
     description: "Fetch the current status of a publish job.",
     inputSchema: toolInputSchemas.get_publish_status
+  },
+  {
+    name: "retry_publish_job",
+    description: "Create a new retry job from a safely retryable failed publish job.",
+    inputSchema: toolInputSchemas.retry_publish_job
   },
   {
     name: "get_publish_receipt",
@@ -158,27 +246,65 @@ function callTool(name: string, args: Record<string, unknown> | undefined): unkn
     case "create_draft":
       return toToolResult({ draft: service.createDraft(args ?? {}) });
     case "list_platform_capabilities":
-      return toToolResult({ platforms: service.listPlatformCapabilities() });
+      return accountInventoryService.listPlatformInventory().then((platforms) => toToolResult({ platforms }));
+    case "list_accounts":
+      return accountInventoryService.listAccounts().then((accounts) => toToolResult({ accounts }));
+    case "list_platform_readiness_plan":
+      return accountInventoryService.listPlatformReadinessPlan().then((plan) => toToolResult({ plan }));
+    case "list_publish_jobs":
+      return service
+        .listPublishJobs(parseListPublishJobsRequest(args ?? {}))
+        .then((jobs) => toToolResult({ jobs }));
+    case "run_preflight_check":
+      return preflightService.run().then((report) => toToolResult({ report }));
+    case "list_account_evidence":
+      return accountInventoryService.listAccountEvidence().then((evidence) => toToolResult({ evidence }));
+    case "start_bilibili_qr_login":
+      return bilibiliAuthService
+        .startQrLogin(parseStartBilibiliQrLoginRequest(args ?? {}))
+        .then((session) => toToolResult({ session }));
+    case "finish_bilibili_qr_login":
+      return bilibiliAuthService
+        .finishQrLogin(parseFinishBilibiliQrLoginRequest(args ?? {}))
+        .then((result) => toToolResult(result));
+    case "record_account_evidence":
+      return accountInventoryService
+        .recordEvidence(parseRecordAccountEvidenceRequest(args ?? {}))
+        .then(async (evidence) =>
+          toToolResult({
+            accounts: await accountInventoryService.listAccounts(),
+            evidence,
+            platforms: await accountInventoryService.listPlatformInventory()
+          })
+        );
     case "validate_publish_targets":
-      return toToolResult({
-        validation: service.validateDraftTargets(expectId(args?.draftId, "draftId"))
-      });
+      return service
+        .validateDraftTargets(expectId(args?.draftId, "draftId"))
+        .then((validation) => toToolResult({ validation }));
     case "publish_now":
-      return toToolResult({
-        result: service.publishNow(expectId(args?.draftId, "draftId"))
-      });
+      return service.publishNow(expectId(args?.draftId, "draftId")).then((result) => toToolResult({ result }));
+    case "schedule_publish":
+      return service.schedulePublish(expectId(args?.draftId, "draftId")).then((result) => toToolResult({ result }));
     case "approve_publish_job":
+      return service.approveJob(expectId(args?.jobId, "jobId")).then((receipt) => toToolResult({ receipt }));
+    case "cancel_publish_job":
       return toToolResult({
-        receipt: service.approveJob(expectId(args?.jobId, "jobId"))
+        job: service.cancelJob(expectId(args?.jobId, "jobId"))
       });
+    case "run_publish_job":
+      return service
+        .runQueuedJob(expectId(args?.jobId, "jobId"), {
+          force: args?.force === true
+        })
+        .then((receipt) => toToolResult({ receipt }));
     case "get_publish_status":
       return toToolResult({
         job: service.getJob(expectId(args?.jobId, "jobId"))
       });
+    case "retry_publish_job":
+      return service.retryJob(expectId(args?.jobId, "jobId")).then((result) => toToolResult({ result }));
     case "get_publish_receipt":
-      return toToolResult({
-        receipt: service.getReceipt(expectId(args?.jobId, "jobId"))
-      });
+      return service.getReceipt(expectId(args?.jobId, "jobId")).then((receipt) => toToolResult({ receipt }));
     default:
       throw new Error(`unknown tool: ${name}`);
   }

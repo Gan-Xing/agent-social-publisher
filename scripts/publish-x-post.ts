@@ -44,7 +44,9 @@ async function main(): Promise<void> {
   });
 
   const result = await service.publish(draft);
-  process.stdout.write(`${JSON.stringify(result.receipt, null, 2)}\n`);
+  process.stdout.write(
+    `${JSON.stringify(result.receipt ?? { job: result.job, nextAction: result.nextAction, validation: result.validation }, null, 2)}\n`
+  );
 }
 
 main().catch((error: unknown) => {

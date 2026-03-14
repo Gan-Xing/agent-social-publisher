@@ -49,6 +49,45 @@ export type JsonSchema = {
   type: "array" | "boolean" | "integer" | "number" | "object" | "string";
 };
 
+export const mediaAssetKinds = ["video", "image", "audio", "other"] as const;
+
+export type MediaAssetKind = (typeof mediaAssetKinds)[number];
+
+export interface MediaAssetRecord {
+  codecName?: string;
+  createdAt: string;
+  durationSec?: number;
+  height?: number;
+  id: string;
+  kind: MediaAssetKind;
+  mimeType: string;
+  originalFilename: string;
+  sha256: string;
+  sizeBytes: number;
+  storedPath: string;
+  updatedAt: string;
+  width?: number;
+}
+
+export const ideaEntrySources = ["manual", "telegram", "agent"] as const;
+
+export type IdeaEntrySource = (typeof ideaEntrySources)[number];
+
+export interface IdeaEntryInput {
+  linkedMediaAssetIds: string[];
+  source: IdeaEntrySource;
+  sourceDate: string;
+  tags: string[];
+  text: string;
+  title?: string;
+}
+
+export interface IdeaEntryRecord extends IdeaEntryInput {
+  createdAt: string;
+  id: string;
+  updatedAt: string;
+}
+
 export interface DraftMedia {
   kind: "image" | "video";
   alt?: string;
@@ -66,9 +105,24 @@ export interface PublishTarget {
   scheduledFor?: string;
 }
 
+export interface BilibiliDraftPlatformOptions {
+  copyright?: 1 | 2;
+  dynamic?: string;
+  nativeScheduledFor?: string;
+  source?: string;
+  subtitleLan?: string;
+  subtitleOpen?: boolean;
+  tid?: number;
+}
+
+export interface DraftPlatformOptions {
+  bilibili?: BilibiliDraftPlatformOptions;
+}
+
 export interface DraftInput {
   approvalPolicy: ApprovalPolicy;
   operatorNote?: string;
+  platformOptions?: DraftPlatformOptions;
   tags: string[];
   targets: PublishTarget[];
   text: string;
@@ -92,6 +146,257 @@ export interface PlatformCapability {
   supportedModes: ContentMode[];
 }
 
+export const accountStatuses = ["discovered", "authenticated", "ready", "missing_profile"] as const;
+
+export type AccountStatus = (typeof accountStatuses)[number];
+
+export const platformSupportStates = ["ready", "authenticated", "implemented", "planned"] as const;
+
+export type PlatformSupportState = (typeof platformSupportStates)[number];
+
+export const accountEvidenceTypes = ["login_verified", "publish_verified"] as const;
+
+export type AccountEvidenceType = (typeof accountEvidenceTypes)[number];
+
+export interface AccountEvidenceRecord {
+  accountId: string;
+  createdAt: string;
+  evidenceType: AccountEvidenceType;
+  id: string;
+  mode: ContentMode;
+  note?: string;
+  observedAt: string;
+  platform: PlatformId;
+  updatedAt: string;
+  url?: string;
+}
+
+export interface RecordAccountEvidenceInput {
+  accountId: string;
+  evidenceType: AccountEvidenceType;
+  mode: ContentMode;
+  note?: string;
+  observedAt?: string;
+  platform: PlatformId;
+  url?: string;
+}
+
+export const bilibiliAuthSources = ["browser_profile", "qr_login"] as const;
+
+export type BilibiliAuthSource = (typeof bilibiliAuthSources)[number];
+
+export const bilibiliQrLoginStatuses = ["pending", "scanned", "confirmed", "expired", "failed"] as const;
+
+export type BilibiliQrLoginStatus = (typeof bilibiliQrLoginStatuses)[number];
+
+export interface BilibiliAuthCredentialRecord {
+  accountId: string;
+  cookieNames: string[];
+  createdAt: string;
+  expiresAt?: string;
+  hasAccessToken: boolean;
+  id: string;
+  platform: "bilibili";
+  source: BilibiliAuthSource;
+  updatedAt: string;
+}
+
+export interface BilibiliQrLoginSessionRecord {
+  accountId: string;
+  createdAt: string;
+  expiresAt?: string;
+  id: string;
+  lastError?: string;
+  lastPollAt?: string;
+  platform: "bilibili";
+  qrUrl: string;
+  status: BilibiliQrLoginStatus;
+  updatedAt: string;
+}
+
+export interface StartBilibiliQrLoginRequest {
+  accountId?: string;
+}
+
+export interface FinishBilibiliQrLoginRequest {
+  sessionId: string;
+  waitSeconds?: number;
+}
+
+export interface AccountRecord {
+  accountId: string;
+  authenticatedModes: ContentMode[];
+  createdAt: string;
+  id: string;
+  lastEvidenceAt?: string;
+  lastPublishedAt?: string;
+  lastReceiptJobId?: string;
+  lastSeenAt?: string;
+  platform: PlatformId;
+  profileId: string;
+  profilePath: string;
+  readyModes: ContentMode[];
+  source: "login_session" | "profile_scan";
+  status: AccountStatus;
+  updatedAt: string;
+}
+
+export interface PlatformInventoryRecord {
+  accountIds: string[];
+  authenticatedAccountIds: string[];
+  authenticatedModes: ContentMode[];
+  blockedReason?: string;
+  capabilities: PlatformCapability;
+  implementedModes: ContentMode[];
+  platform: PlatformId;
+  readyAccountIds: string[];
+  readyModes: ContentMode[];
+  supportState: PlatformSupportState;
+}
+
+export const readinessActionKinds = ["none", "bootstrap_login", "verify_login", "run_live_proof"] as const;
+
+export type ReadinessActionKind = (typeof readinessActionKinds)[number];
+
+export interface PlatformReadinessPlanRecord {
+  accountIds: string[];
+  action: ReadinessActionKind;
+  actionSummary: string;
+  authenticatedAccountIds: string[];
+  blockedReason?: string;
+  currentState: PlatformSupportState;
+  mode: ContentMode;
+  platform: PlatformId;
+  readyAccountIds: string[];
+  recommendedAccountId?: string;
+  requiredEvidenceType?: AccountEvidenceType;
+  steps: string[];
+}
+
+export const preflightCheckStatuses = ["ok", "warn", "error"] as const;
+
+export type PreflightCheckStatus = (typeof preflightCheckStatuses)[number];
+
+export interface PreflightCheckItem {
+  details?: string[];
+  key: string;
+  message: string;
+  status: PreflightCheckStatus;
+}
+
+export interface ManagedLoginSessionRecord {
+  display?: string;
+  entryUrl?: string;
+  novncUrl?: string;
+  platform: PlatformId;
+  profileId: string;
+  sessionDir: string;
+  state: "active" | "stale";
+}
+
+export interface WorkerReadinessRecord {
+  serviceActive: boolean;
+  serviceInstalled: boolean;
+  serviceUnit: string;
+  systemctlAvailable: boolean;
+  timerActive: boolean;
+  timerInstalled: boolean;
+  timerUnit: string;
+}
+
+export interface DesktopReadinessRecord {
+  browserExecutableExists: boolean;
+  browserExecutablePath?: string;
+  headless: boolean;
+  novncLocalUrl: string;
+  novncServiceActive: boolean;
+  novncServiceInstalled: boolean;
+  novncServiceUnit: string;
+  runtimeMode: BrowserRuntimeMode;
+  systemctlAvailable: boolean;
+  vncDisplay: string;
+  vncServiceActive: boolean;
+  vncServiceInstalled: boolean;
+  vncServiceUnit: string;
+}
+
+export interface QueueReadinessRecord {
+  awaitingApprovalCount: number;
+  dueQueuedCount: number;
+  failedCount: number;
+  queuedCount: number;
+  runningCount: number;
+  totalCount: number;
+}
+
+export interface FailedJobDigestRecord {
+  canRetry: boolean;
+  jobId: string;
+  lastError?: string;
+  targetPlatforms: PlatformId[];
+  textPreview: string;
+  title?: string;
+  updatedAt: string;
+}
+
+export interface ListPublishJobsInput {
+  limit: number;
+  status?: PublishJobStatus;
+}
+
+export interface PublishJobReceiptSummary {
+  auditId: string;
+  failedCount: number;
+  primaryUrl?: string;
+  publishedCount: number;
+  queuedCount: number;
+  skippedCount: number;
+  status: PublishJobStatus;
+}
+
+export interface PublishJobOverview {
+  canCancel: boolean;
+  canRetry: boolean;
+  draft: {
+    approvalPolicy: ApprovalPolicy;
+    mediaKinds: Array<DraftMedia["kind"]>;
+    targetAccounts: string[];
+    targetModes: ContentMode[];
+    targetPlatforms: PlatformId[];
+    textPreview: string;
+    title?: string;
+  };
+  isDue: boolean;
+  job: PublishJobRecord;
+  nextAction?: "approve_publish_job" | "run_publish_job" | "retry_publish_job" | "inspect_receipt";
+  receipt?: PublishJobReceiptSummary;
+}
+
+export interface PreflightReport {
+  activeLoginSessions: ManagedLoginSessionRecord[];
+  checks: PreflightCheckItem[];
+  desktop: DesktopReadinessRecord;
+  evidenceCount: number;
+  generatedAt: string;
+  nextActions: string[];
+  queue: QueueReadinessRecord;
+  recentFailedJobs: FailedJobDigestRecord[];
+  runtime: {
+    dataRoot: string;
+    databaseExists: boolean;
+    databasePath: string;
+    profileRoot: string;
+    runtimeRoot: string;
+    store: "memory" | "sqlite";
+  };
+  summary: {
+    accountStatusCounts: Record<AccountStatus, number>;
+    checkStatusCounts: Record<PreflightCheckStatus, number>;
+    platformSupportStateCounts: Record<PlatformSupportState, number>;
+  };
+  worker: WorkerReadinessRecord;
+}
+
 export interface PublishValidationResult {
   capabilityMatches: PlatformCapability[];
   draftId: string;
@@ -100,20 +405,30 @@ export interface PublishValidationResult {
 }
 
 export interface PublishJobRecord {
+  attemptCount: number;
+  completedAt?: string;
   createdAt: string;
   draftId: string;
   id: string;
   idempotencyKey: string;
+  lastAttemptAt?: string;
+  lastError?: string;
   requiresApproval: boolean;
+  retryOfJobId?: string;
+  scheduledFor?: string;
+  startedAt?: string;
   status: PublishJobStatus;
   targetCount: number;
   updatedAt: string;
 }
 
 export interface PublishResult {
+  accountId?: string;
+  connectorId?: string;
+  error?: string;
   externalId?: string;
   platform: PlatformId;
-  status: "published" | "queued" | "skipped";
+  status: "published" | "queued" | "skipped" | "failed";
   url?: string;
 }
 
@@ -207,8 +522,11 @@ export interface PublishTextImageRequest {
 export interface PublishTextImageResult {
   draft: DraftRecord;
   generatedAssets: DraftMedia[];
-  receipt: PublishReceipt;
+  job?: PublishJobRecord;
+  nextAction?: "approve_publish_job";
+  receipt?: PublishReceipt;
   usedConnector: string;
+  validation?: PublishValidationResult;
 }
 
 export interface PublishProjectUpdateRequest {
@@ -434,6 +752,42 @@ function optionalNumber(value: unknown, fieldName: string): number | undefined {
   return value;
 }
 
+function optionalBoolean(value: unknown, fieldName: string): boolean | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+
+  if (typeof value !== "boolean") {
+    throw new Error(`${fieldName} must be a boolean`);
+  }
+
+  return value;
+}
+
+function optionalPositiveInteger(value: unknown, fieldName: string): number | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+    throw new Error(`${fieldName} must be a positive integer`);
+  }
+
+  return value;
+}
+
+function parsePositiveInteger(value: unknown, fieldName: string, fallback: number): number {
+  if (value === undefined || value === null) {
+    return fallback;
+  }
+
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+    throw new Error(`${fieldName} must be a positive integer`);
+  }
+
+  return value;
+}
+
 function parseBoolean(value: unknown, fieldName: string, fallback: boolean): boolean {
   if (value === undefined || value === null) {
     return fallback;
@@ -469,6 +823,10 @@ function expectStringArray(value: unknown, fieldName: string): string[] {
   }
 
   return value.map((item, index) => expectString(item, `${fieldName}[${index}]`));
+}
+
+function todayUtcDate(): string {
+  return new Date().toISOString().slice(0, 10);
 }
 
 export function parsePlatformId(value: unknown, fieldName = "platform"): PlatformId {
@@ -550,11 +908,76 @@ export function parseImageDraftMedia(value: unknown, fieldName = "image"): Draft
 
 export function parsePublishTarget(value: unknown, fieldName = "target"): PublishTarget {
   const target = expectPlainObject(value, fieldName);
+  const scheduledFor = optionalString(target.scheduledFor, `${fieldName}.scheduledFor`);
+  if (scheduledFor) {
+    const parsed = new Date(scheduledFor);
+    if (Number.isNaN(parsed.valueOf())) {
+      throw new Error(`${fieldName}.scheduledFor must be a valid datetime string`);
+    }
+  }
   return {
     accountId: optionalString(target.accountId, `${fieldName}.accountId`),
     mode: parseContentMode(target.mode, `${fieldName}.mode`),
     platform: parsePlatformId(target.platform, `${fieldName}.platform`),
-    scheduledFor: optionalString(target.scheduledFor, `${fieldName}.scheduledFor`)
+    scheduledFor
+  };
+}
+
+function parseBilibiliDraftPlatformOptions(
+  value: unknown,
+  fieldName = "platformOptions.bilibili"
+): BilibiliDraftPlatformOptions | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+
+  const options = expectPlainObject(value, fieldName);
+  const copyright = options.copyright === undefined ? undefined : optionalPositiveInteger(options.copyright, `${fieldName}.copyright`);
+  if (copyright !== undefined && copyright !== 1 && copyright !== 2) {
+    throw new Error(`${fieldName}.copyright must be 1 or 2`);
+  }
+
+  const nativeScheduledFor = optionalString(options.nativeScheduledFor, `${fieldName}.nativeScheduledFor`);
+  if (nativeScheduledFor) {
+    const parsed = new Date(nativeScheduledFor);
+    if (Number.isNaN(parsed.valueOf())) {
+      throw new Error(`${fieldName}.nativeScheduledFor must be a valid datetime string`);
+    }
+  }
+
+  const source = optionalString(options.source, `${fieldName}.source`);
+  if (source && copyright !== 2) {
+    throw new Error(`${fieldName}.source requires ${fieldName}.copyright=2`);
+  }
+
+  if (copyright === 2 && !source) {
+    throw new Error(`${fieldName}.copyright=2 requires ${fieldName}.source`);
+  }
+
+  return {
+    copyright,
+    dynamic: optionalString(options.dynamic, `${fieldName}.dynamic`),
+    nativeScheduledFor,
+    source,
+    subtitleLan: optionalString(options.subtitleLan, `${fieldName}.subtitleLan`),
+    subtitleOpen: optionalBoolean(options.subtitleOpen, `${fieldName}.subtitleOpen`),
+    tid: optionalPositiveInteger(options.tid, `${fieldName}.tid`)
+  };
+}
+
+function parseDraftPlatformOptions(value: unknown, fieldName = "platformOptions"): DraftPlatformOptions | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+
+  const options = expectPlainObject(value, fieldName);
+  const bilibili = parseBilibiliDraftPlatformOptions(options.bilibili, `${fieldName}.bilibili`);
+  if (!bilibili) {
+    return undefined;
+  }
+
+  return {
+    bilibili
   };
 }
 
@@ -575,6 +998,7 @@ export function parseDraftInput(value: unknown): DraftInput {
   return {
     approvalPolicy: parseApprovalPolicy(draft.approvalPolicy),
     operatorNote: optionalString(draft.operatorNote, "operatorNote"),
+    platformOptions: parseDraftPlatformOptions(draft.platformOptions, "platformOptions"),
     tags: expectStringArray(draft.tags, "tags"),
     targets,
     text,
@@ -667,6 +1091,84 @@ export function parsePublishProjectUpdateRequest(value: unknown): PublishProject
   };
 }
 
+export function parseCreateIdeaEntryRequest(value: unknown): IdeaEntryInput {
+  const request = expectPlainObject(value, "request");
+  const sourceDate = optionalString(request.sourceDate, "sourceDate") ?? todayUtcDate();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(sourceDate)) {
+    throw new Error("sourceDate must use YYYY-MM-DD format");
+  }
+  const parsedSourceDate = new Date(`${sourceDate}T00:00:00.000Z`);
+  if (Number.isNaN(parsedSourceDate.valueOf()) || parsedSourceDate.toISOString().slice(0, 10) !== sourceDate) {
+    throw new Error("sourceDate must be a valid UTC date");
+  }
+
+  return {
+    linkedMediaAssetIds: expectStringArray(request.linkedMediaAssetIds, "linkedMediaAssetIds"),
+    source:
+      request.source === undefined || request.source === null
+        ? "manual"
+        : parseEnumValue(request.source, "source", ideaEntrySources),
+    sourceDate,
+    tags: expectStringArray(request.tags, "tags"),
+    text: expectString(request.text, "text"),
+    title: optionalString(request.title, "title")
+  };
+}
+
+export function parseRecordAccountEvidenceRequest(value: unknown): RecordAccountEvidenceInput {
+  const request = expectPlainObject(value, "request");
+  const observedAt = optionalString(request.observedAt, "observedAt");
+
+  if (observedAt) {
+    const parsed = new Date(observedAt);
+    if (Number.isNaN(parsed.valueOf())) {
+      throw new Error("observedAt must be a valid datetime string");
+    }
+  }
+
+  return {
+    accountId: expectString(request.accountId, "accountId"),
+    evidenceType: parseEnumValue(request.evidenceType, "evidenceType", accountEvidenceTypes),
+    mode: parseContentMode(request.mode, "mode"),
+    note: optionalString(request.note, "note"),
+    observedAt,
+    platform: parsePlatformId(request.platform, "platform"),
+    url: optionalString(request.url, "url")
+  };
+}
+
+export function parseStartBilibiliQrLoginRequest(value: unknown): StartBilibiliQrLoginRequest {
+  const request = expectPlainObject(value, "request");
+
+  return {
+    accountId: optionalString(request.accountId, "accountId")
+  };
+}
+
+export function parseFinishBilibiliQrLoginRequest(value: unknown): FinishBilibiliQrLoginRequest {
+  const request = expectPlainObject(value, "request");
+
+  return {
+    sessionId: expectString(request.sessionId, "sessionId"),
+    waitSeconds:
+      request.waitSeconds === undefined || request.waitSeconds === null
+        ? undefined
+        : parsePositiveInteger(request.waitSeconds, "waitSeconds", 180)
+  };
+}
+
+export function parseListPublishJobsRequest(value: unknown): ListPublishJobsInput {
+  const request = expectPlainObject(value, "request");
+
+  return {
+    limit: parsePositiveInteger(request.limit, "limit", 20),
+    status:
+      request.status === undefined || request.status === null
+        ? undefined
+        : parseEnumValue(request.status, "status", jobStatuses)
+  };
+}
+
 export function getPlatformCapabilities(): PlatformCapability[] {
   return platformIds.map((platform) => capabilityCatalog[platform]);
 }
@@ -702,6 +1204,25 @@ export function buildDraftToolInputSchema(): JsonSchema {
         }
       },
       operatorNote: { type: "string" },
+      platformOptions: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          bilibili: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              copyright: { type: "integer" },
+              dynamic: { type: "string" },
+              nativeScheduledFor: { type: "string" },
+              source: { type: "string" },
+              subtitleLan: { type: "string" },
+              subtitleOpen: { type: "boolean" },
+              tid: { type: "integer" }
+            }
+          }
+        }
+      },
       tags: {
         type: "array",
         items: { type: "string" }
@@ -785,6 +1306,14 @@ export const toolInputSchemas = {
       jobId: { type: "string" }
     }
   },
+  cancel_publish_job: {
+    type: "object",
+    additionalProperties: false,
+    required: ["jobId"],
+    properties: {
+      jobId: { type: "string" }
+    }
+  },
   create_draft: buildDraftToolInputSchema(),
   get_publish_receipt: {
     type: "object",
@@ -802,10 +1331,65 @@ export const toolInputSchemas = {
       jobId: { type: "string" }
     }
   },
+  retry_publish_job: {
+    type: "object",
+    additionalProperties: false,
+    required: ["jobId"],
+    properties: {
+      jobId: { type: "string" }
+    }
+  },
   list_platform_capabilities: {
     type: "object",
     additionalProperties: false,
     properties: {}
+  },
+  list_accounts: {
+    type: "object",
+    additionalProperties: false,
+    properties: {}
+  },
+  list_platform_readiness_plan: {
+    type: "object",
+    additionalProperties: false,
+    properties: {}
+  },
+  list_publish_jobs: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      limit: { type: "integer" },
+      status: {
+        type: "string",
+        enum: jobStatuses
+      }
+    }
+  },
+  run_preflight_check: {
+    type: "object",
+    additionalProperties: false,
+    properties: {}
+  },
+  list_account_evidence: {
+    type: "object",
+    additionalProperties: false,
+    properties: {}
+  },
+  start_bilibili_qr_login: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      accountId: { type: "string" }
+    }
+  },
+  finish_bilibili_qr_login: {
+    type: "object",
+    additionalProperties: false,
+    required: ["sessionId"],
+    properties: {
+      sessionId: { type: "string" },
+      waitSeconds: { type: "integer" }
+    }
   },
   open_platform_login_page: {
     type: "object",
@@ -821,6 +1405,23 @@ export const toolInputSchemas = {
     }
   },
   publish_now: {
+    type: "object",
+    additionalProperties: false,
+    required: ["draftId"],
+    properties: {
+      draftId: { type: "string" }
+    }
+  },
+  run_publish_job: {
+    type: "object",
+    additionalProperties: false,
+    required: ["jobId"],
+    properties: {
+      force: { type: "boolean" },
+      jobId: { type: "string" }
+    }
+  },
+  schedule_publish: {
     type: "object",
     additionalProperties: false,
     required: ["draftId"],
@@ -888,6 +1489,29 @@ export const toolInputSchemas = {
       },
       text: { type: "string" },
       title: { type: "string" }
+    }
+  },
+  record_account_evidence: {
+    type: "object",
+    additionalProperties: false,
+    required: ["platform", "accountId", "mode", "evidenceType"],
+    properties: {
+      accountId: { type: "string" },
+      evidenceType: {
+        type: "string",
+        enum: accountEvidenceTypes
+      },
+      mode: {
+        type: "string",
+        enum: contentModes
+      },
+      note: { type: "string" },
+      observedAt: { type: "string" },
+      platform: {
+        type: "string",
+        enum: platformIds
+      },
+      url: { type: "string" }
     }
   },
   render_text_image_card: {

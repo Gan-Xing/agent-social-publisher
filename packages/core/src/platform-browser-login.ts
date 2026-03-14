@@ -17,11 +17,59 @@ const defaultRemoteDesktopUrl =
 
 function getBrowserLoginTarget(platform: PlatformId): BrowserLoginTargetConfig {
   switch (platform) {
+    case "bilibili":
+      return {
+        display: process.env.ASP_BILIBILI_DESKTOP_DISPLAY ?? ":1",
+        remoteDesktopUrl: process.env.ASP_NOVNC_LOCAL_URL ?? defaultRemoteDesktopUrl,
+        startUrl: "https://member.bilibili.com/platform/upload/video/frame"
+      };
+    case "baijiahao":
+      return {
+        display: process.env.ASP_BAIJIAHAO_DESKTOP_DISPLAY ?? ":1",
+        remoteDesktopUrl: process.env.ASP_NOVNC_LOCAL_URL ?? defaultRemoteDesktopUrl,
+        startUrl: "https://baijiahao.baidu.com/builder/rc/home"
+      };
+    case "douyin":
+      return {
+        display: process.env.ASP_DOUYIN_DESKTOP_DISPLAY ?? ":1",
+        remoteDesktopUrl: process.env.ASP_NOVNC_LOCAL_URL ?? defaultRemoteDesktopUrl,
+        startUrl: "https://creator.douyin.com/creator-micro/content/upload"
+      };
+    case "tiktok":
+      return {
+        display: process.env.ASP_TIKTOK_DESKTOP_DISPLAY ?? ":1",
+        remoteDesktopUrl: process.env.ASP_NOVNC_LOCAL_URL ?? defaultRemoteDesktopUrl,
+        startUrl: "https://www.tiktok.com/tiktokstudio/upload?from=upload"
+      };
     case "x":
       return {
         display: process.env.ASP_X_DESKTOP_DISPLAY ?? ":1",
         remoteDesktopUrl: process.env.ASP_NOVNC_LOCAL_URL ?? defaultRemoteDesktopUrl,
         startUrl: "https://x.com/home"
+      };
+    case "weibo":
+      return {
+        display: process.env.ASP_WEIBO_DESKTOP_DISPLAY ?? ":1",
+        remoteDesktopUrl: process.env.ASP_NOVNC_LOCAL_URL ?? defaultRemoteDesktopUrl,
+        startUrl: "https://weibo.com/u/0/home"
+      };
+    case "wechat_channels":
+      return {
+        display: process.env.ASP_WECHAT_CHANNELS_DESKTOP_DISPLAY ?? ":1",
+        remoteDesktopUrl: process.env.ASP_NOVNC_LOCAL_URL ?? defaultRemoteDesktopUrl,
+        startUrl: "https://channels.weixin.qq.com/platform/post/create"
+      };
+    case "wechat_official_account":
+      return {
+        display: process.env.ASP_WECHAT_OFFICIAL_ACCOUNT_DESKTOP_DISPLAY ?? ":1",
+        remoteDesktopUrl: process.env.ASP_NOVNC_LOCAL_URL ?? defaultRemoteDesktopUrl,
+        startUrl: "https://mp.weixin.qq.com/cgi-bin/appmsg?t=media/appmsg_edit_v2&isNew=1&lang=zh_CN"
+      };
+    case "xueqiu":
+      return {
+        display: process.env.ASP_XUEQIU_DESKTOP_DISPLAY ?? ":1",
+        remoteDesktopUrl: process.env.ASP_NOVNC_LOCAL_URL ?? defaultRemoteDesktopUrl,
+        startUrl: "https://xueqiu.com/"
       };
     case "xiaohongshu":
       return {

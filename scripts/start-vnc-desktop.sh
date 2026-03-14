@@ -12,5 +12,6 @@ exec /usr/bin/vncserver \
   -localhost yes \
   -geometry "$VNC_GEOMETRY" \
   -depth "$VNC_DEPTH" \
+  -UseBlacklist no \
   -SecurityTypes None \
   -xstartup "$XSTARTUP_PATH"

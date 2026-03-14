@@ -1,22 +1,29 @@
 import { randomUUID } from "node:crypto";
-import path from "node:path";
-import { spawnSync } from "node:child_process";
 
 import {
-  buildBrowserProfileId,
+  createPublishingService,
   resolveBrowserRuntimeConfig,
   SocialCardService,
-  type BrowserRuntimeEnv
+  type BrowserRuntimeEnv,
+  type PublishingService
 } from "../../core/src/index.js";
 import type {
   DraftMedia,
+  DraftInput,
   DraftRecord,
   DraftStatus,
+  PublishReceipt,
   PublishTextImageRequest,
   PublishTextImageResult,
+  RenderTextImageCardResult,
   RenderTextImageCardRequest
 } from "../../schemas/src/index.js";
+import {
+  ensureProfileIsAvailableForPlaywright,
+  withDisplay
+} from "./browser-execution.js";
 import { ConnectorRegistry } from "./registry.js";
+import { StoredDraftPublishingService } from "./stored-draft-publisher.js";
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -55,64 +62,73 @@ function createDraftRecord(
   };
 }
 
-function withDisplay<T>(display: string, callback: () => Promise<T>): Promise<T> {
-  const previousDisplay = process.env.DISPLAY;
-  process.env.DISPLAY = display;
-
-  return callback().finally(() => {
-    if (previousDisplay === undefined) {
-      delete process.env.DISPLAY;
-      return;
-    }
-
-    process.env.DISPLAY = previousDisplay;
-  });
+function createDraftInput(
+  request: PublishTextImageRequest,
+  media: DraftMedia[],
+  accountId: string
+): DraftInput {
+  return {
+    approvalPolicy: request.approvalPolicy,
+    media,
+    operatorNote: request.operatorNote,
+    tags: request.tags,
+    targets: [
+      {
+        accountId,
+        mode: "text_image",
+        platform: request.platform
+      }
+    ],
+    text: request.text,
+    title: request.title
+  };
 }
 
-function ensureProfileIsAvailableForPlaywright(
-  platform: string,
-  accountId: string,
-  cwd: string
-): void {
-  const runtimeConfig = resolveBrowserRuntimeConfig(
-    { ...process.env, ASP_BROWSER_HEADLESS: "false" },
-    cwd
-  );
-  const profileId = buildBrowserProfileId(platform, accountId);
-  const profilePath = path.join(runtimeConfig.profileRoot, platform, profileId);
-  const result = spawnSync("ps", ["-eo", "args"], {
-    encoding: "utf8"
-  });
+interface CardRendererLike {
+  render(request: RenderTextImageCardRequest): Promise<RenderTextImageCardResult>;
+}
 
-  if (result.status !== 0) {
-    return;
-  }
+interface TextImageConnectorLike {
+  buildPublishPlan(draft: DraftRecord): Promise<{ connectorId: string }>;
+  publish(draft: DraftRecord): Promise<PublishReceipt>;
+}
 
-  const hasActiveBrowser = result.stdout
-    .split("\n")
-    .some((line) => line.includes(profilePath) && (line.includes("google-chrome") || line.includes("/chrome")));
+interface TextImageConnectorResolverLike {
+  resolveTextImageConnector(
+    platform: PublishTextImageRequest["platform"],
+    options?: { enableSubmit?: boolean; fallbackTimelineVerify?: boolean }
+  ): TextImageConnectorLike;
+}
 
-  if (hasActiveBrowser) {
-    throw new Error(
-      `browser profile is currently open: ${profilePath}. Close the server-side Chrome window for this account before running publish_text_image_post.`
-    );
-  }
+export interface TextImagePublishingServiceOptions {
+  cardService?: CardRendererLike;
+  connectorRegistry?: TextImageConnectorResolverLike;
+  publishingService?: PublishingService;
 }
 
 export class TextImagePublishingService {
-  private readonly cardService: SocialCardService;
+  private readonly cardService: CardRendererLike;
 
-  private readonly connectorRegistry: ConnectorRegistry;
+  private readonly connectorRegistry: TextImageConnectorResolverLike;
+
+  private readonly publishingService: PublishingService;
 
   constructor(
     private readonly cwd = process.cwd(),
-    env: BrowserRuntimeEnv = process.env
+    env: BrowserRuntimeEnv = process.env,
+    options: TextImagePublishingServiceOptions = {}
   ) {
-    this.cardService = new SocialCardService(cwd);
-    this.connectorRegistry = new ConnectorRegistry(
-      { ...env, ASP_BROWSER_HEADLESS: "false" },
-      cwd
-    );
+    const browserEnv = { ...process.env, ...env, ASP_BROWSER_HEADLESS: "false" };
+    this.cardService = options.cardService ?? new SocialCardService(cwd);
+    this.connectorRegistry = options.connectorRegistry ?? new ConnectorRegistry(browserEnv, cwd);
+    this.publishingService =
+      options.publishingService ??
+      createPublishingService(cwd, browserEnv, {
+        publishExecutor: new StoredDraftPublishingService({
+          cwd,
+          env: browserEnv
+        })
+      });
   }
 
   async renderCard(request: RenderTextImageCardRequest) {
@@ -121,10 +137,9 @@ export class TextImagePublishingService {
 
   async publish(request: PublishTextImageRequest): Promise<PublishTextImageResult> {
     const accountId = request.accountId ?? "main";
-    ensureProfileIsAvailableForPlaywright(request.platform, accountId, this.cwd);
-
     const generatedAssets: DraftMedia[] = [];
     const media: DraftMedia[] = [...request.images];
+    const hadExplicitImages = media.length > 0;
 
     if (request.generatedCard || media.length === 0) {
       const generatedCard = await this.cardService.render({
@@ -135,22 +150,46 @@ export class TextImagePublishingService {
 
       generatedAssets.push(generatedCard.asset);
 
-      if (media.length === 0 || request.generatedCard) {
+      if (!hadExplicitImages || request.generatedCardMode === "append") {
         media.push(generatedCard.asset);
       }
     }
 
-    const draft = createDraftRecord(request, media, accountId);
+    if (request.dryRun) {
+      ensureProfileIsAvailableForPlaywright(request.platform, accountId, this.cwd);
+      const draft = createDraftRecord(request, media, accountId);
+      const connector = this.connectorRegistry.resolveTextImageConnector(request.platform, {
+        enableSubmit: false
+      });
+      const usedConnector = (await connector.buildPublishPlan(draft)).connectorId;
+      const receipt = await withDisplay(":1", () => connector.publish(draft));
+
+      return {
+        draft,
+        generatedAssets,
+        receipt,
+        usedConnector
+      };
+    }
+
+    const draft = this.publishingService.createDraft(createDraftInput(request, media, accountId));
     const connector = this.connectorRegistry.resolveTextImageConnector(request.platform, {
-      enableSubmit: !request.dryRun
+      enableSubmit: true,
+      fallbackTimelineVerify: request.platform === "x" ? true : undefined
     });
     const usedConnector = (await connector.buildPublishPlan(draft)).connectorId;
-    const receipt = await withDisplay(":1", () => connector.publish(draft));
+    const publishResult = await this.publishingService.publishNow(draft.id);
+    const receipt = publishResult.receipt
+      ? await this.publishingService.getReceipt(publishResult.job.id).catch(() => publishResult.receipt)
+      : undefined;
 
     return {
-      draft,
+      draft: this.publishingService.getDraft(draft.id),
       generatedAssets,
+      job: this.publishingService.getJob(publishResult.job.id),
+      nextAction: publishResult.nextAction,
       receipt,
+      validation: publishResult.validation,
       usedConnector
     };
   }

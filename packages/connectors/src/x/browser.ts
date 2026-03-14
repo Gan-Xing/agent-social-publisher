@@ -13,6 +13,7 @@ import {
   type DraftMedia,
   type DraftRecord,
   type PlatformCapability,
+  type PublishResult,
   type PublishReceipt,
   getPlatformCapabilities
 } from "../../../schemas/src/index.js";
@@ -286,13 +287,17 @@ async function waitForSubmitConfirmation(page: Page, postedText: string): Promis
   }
 }
 
+function normalizeTextForSearch(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
 function buildPostSearchSnippet(text: string): string {
   const firstMeaningfulLine = text
     .split("\n")
     .map((line) => line.trim())
     .find(Boolean);
 
-  return (firstMeaningfulLine ?? text.trim()).slice(0, 80);
+  return normalizeTextForSearch(firstMeaningfulLine ?? text).slice(0, 80);
 }
 
 function findNestedString(value: unknown, predicate: (key: string, candidate: string) => boolean): string | undefined {
@@ -371,6 +376,10 @@ function extractScreenNameFromProfileUrl(profileUrl: string): string | undefined
   }
 }
 
+function isProfileTimelineUrl(url: string): boolean {
+  return /^https:\/\/x\.com\/[A-Za-z0-9_]+\/?$/.test(url);
+}
+
 export function normalizePublishedStatusUrl(statusUrl: string, profileUrl?: string): string {
   if (/^https:\/\/x\.com\/(?!i\/)[A-Za-z0-9_]+\/status\/\d+/.test(statusUrl)) {
     return statusUrl;
@@ -421,12 +430,21 @@ async function waitForPublishedStatusUrl(page: Page, text: string, timeoutMs: nu
   const deadline = Date.now() + timeoutMs;
 
   while (Date.now() < deadline) {
+    const remainingWaitMs = Math.max(0, Math.min(5_000, deadline - Date.now()));
+    if (remainingWaitMs > 0) {
+      await page
+        .locator("article")
+        .first()
+        .waitFor({ state: "visible", timeout: remainingWaitMs })
+        .catch(() => undefined);
+    }
+
     const articles = page.locator("article");
     const count = await articles.count();
 
     for (let index = 0; index < Math.min(count, 10); index += 1) {
       const article = articles.nth(index);
-      const articleText = (await article.textContent()) ?? "";
+      const articleText = normalizeTextForSearch((await article.textContent()) ?? "");
       if (!articleText.includes(snippet)) {
         continue;
       }
@@ -441,8 +459,13 @@ async function waitForPublishedStatusUrl(page: Page, text: string, timeoutMs: nu
       }
     }
 
+    const remainingBeforeReloadMs = deadline - Date.now();
+    if (remainingBeforeReloadMs <= 0) {
+      break;
+    }
+
+    await page.waitForTimeout(Math.min(3_000, remainingBeforeReloadMs));
     await page.reload({ waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(2_000);
   }
 
   throw new Error("x publish could not be verified on the profile timeline");
@@ -539,7 +562,7 @@ export class XBrowserConnector implements BrowserAutomationConnector {
       throw new Error("draft does not include an X target");
     }
 
-    const accountKey = xTarget.accountId ?? "default";
+    const accountKey = xTarget.accountId ?? "main";
     const profileId = buildBrowserProfileId(this.id, accountKey);
 
     return {
@@ -586,7 +609,8 @@ export class XBrowserConnector implements BrowserAutomationConnector {
     try {
       const browserPage = await session.openPage(plan.entryUrl);
       try {
-        const publishResult = await browserPage.run(async (pageHandle) => {
+        const timelineVerifyTimeoutMs = this.uploadTimeoutMs + 70_000;
+        let publishResult = await browserPage.run(async (pageHandle) => {
           const page = pageHandle as Page;
 
           await assertLoggedIn(page, this.composerTimeoutMs);
@@ -606,28 +630,60 @@ export class XBrowserConnector implements BrowserAutomationConnector {
             if (createdStatusUrl) {
               return {
                 currentUrl: normalizePublishedStatusUrl(createdStatusUrl, profileUrl),
-                status: "published" as const
-              };
-            }
-            if (this.fallbackTimelineVerify) {
-              await page.goto(profileUrl, { waitUntil: "domcontentloaded" });
-              const statusUrl = await waitForPublishedStatusUrl(page, draft.text, this.uploadTimeoutMs + 20_000);
-              return {
-                currentUrl: normalizePublishedStatusUrl(statusUrl, profileUrl),
+                profileUrl,
                 status: "published" as const
               };
             }
             return {
               currentUrl: page.url(),
+              profileUrl,
               status: "queued" as const
             };
           }
 
           return {
             currentUrl: page.url(),
+            profileUrl: undefined,
             status: "skipped" as const
           };
         });
+
+        if (
+          this.enableSubmit &&
+          this.fallbackTimelineVerify &&
+          publishResult.status === "queued" &&
+          publishResult.profileUrl
+        ) {
+          const timelinePage = await session.openPage(publishResult.profileUrl);
+          try {
+            try {
+              const statusUrl = await timelinePage.run(async (pageHandle) => {
+                const page = pageHandle as Page;
+                await page.waitForTimeout(3_000);
+                return waitForPublishedStatusUrl(page, draft.text, timelineVerifyTimeoutMs);
+              });
+
+              publishResult = {
+                currentUrl: normalizePublishedStatusUrl(statusUrl, publishResult.profileUrl),
+                profileUrl: publishResult.profileUrl,
+                status: "published" as const
+              };
+            } catch (error) {
+              const message = error instanceof Error ? error.message : String(error);
+              if (message !== "x publish could not be verified on the profile timeline") {
+                throw error;
+              }
+
+              publishResult = {
+                currentUrl: publishResult.profileUrl,
+                profileUrl: publishResult.profileUrl,
+                status: "queued" as const
+              };
+            }
+          } finally {
+            await timelinePage.close();
+          }
+        }
 
         return {
           auditId: createId("audit"),
@@ -641,6 +697,70 @@ export class XBrowserConnector implements BrowserAutomationConnector {
           ],
           status: this.enableSubmit && publishResult.status === "published" ? "published" : "queued"
         };
+      } finally {
+        await browserPage.close();
+      }
+    } finally {
+      await session.release();
+    }
+  }
+
+  async reconcileQueuedResult(draft: DraftRecord, result: PublishResult): Promise<PublishResult | undefined> {
+    if (result.status !== "queued") {
+      return undefined;
+    }
+
+    const xTarget = draft.targets.find((target) => target.platform === this.id);
+    if (!xTarget) {
+      throw new Error("draft does not include an X target");
+    }
+
+    const accountKey = xTarget.accountId ?? "main";
+    const profileId = buildBrowserProfileId(this.id, accountKey);
+    const initialUrl = result.url && result.url.startsWith("https://x.com/") ? result.url : X_HOME_URL;
+    const reconcileTimeoutMs = this.uploadTimeoutMs + 30_000;
+    const session = await this.browserManager.acquireSession({
+      accountKey,
+      platform: this.id,
+      preferredProfileId: profileId,
+      runtimeMode: this.runtimeConfig.runtimeMode,
+      writeAccess: false
+    });
+
+    try {
+      const browserPage = await session.openPage(initialUrl);
+      try {
+        const published = await browserPage.run(async (pageHandle) => {
+          const page = pageHandle as Page;
+          const profileUrl = result.url && isProfileTimelineUrl(result.url)
+            ? result.url
+            : await resolveProfileHref(page, this.composerTimeoutMs);
+
+          if (page.url() !== profileUrl) {
+            await page.goto(profileUrl, { waitUntil: "domcontentloaded" });
+          }
+
+          await page.waitForTimeout(3_000);
+          const statusUrl = await waitForPublishedStatusUrl(page, draft.text, reconcileTimeoutMs);
+          return {
+            profileUrl,
+            statusUrl
+          };
+        });
+
+        return {
+          ...result,
+          externalId: extractStatusIdFromUrl(published.statusUrl) ?? result.externalId,
+          status: "published",
+          url: normalizePublishedStatusUrl(published.statusUrl, published.profileUrl)
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (message === "x publish could not be verified on the profile timeline") {
+          return undefined;
+        }
+
+        throw error;
       } finally {
         await browserPage.close();
       }
