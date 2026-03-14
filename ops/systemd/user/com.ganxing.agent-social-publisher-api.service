@@ -1,0 +1,19 @@
+[Unit]
+Description=Agent Social Publisher API + Workbench
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/ubuntu/dev/agent-social-publisher
+EnvironmentFile=/home/ubuntu/dev/agent-social-publisher/.env
+ExecStart=/home/ubuntu/.nvm/versions/node/v24.11.1/bin/pnpm dev:api
+Restart=always
+RestartSec=2
+Environment=HOME=/home/ubuntu
+Environment=USER=ubuntu
+Environment=LOGNAME=ubuntu
+Environment=PATH=/home/ubuntu/.local/bin:/home/ubuntu/.nvm/versions/node/v24.11.1/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin
+
+[Install]
+WantedBy=default.target
